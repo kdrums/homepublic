@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Get-ADCleanupForestReport.ps1 - IT Admin Documentation</title>
+  <style>
+    :root {
+      --bg: #f3f7fb;
+      --card: #ffffff;
+      --ink: #10253f;
+      --muted: #4f6b8a;
+      --border: #d9e5f3;
+      --accent: #0f5ea8;
+      --accent-2: #0d4d8a;
+      --ok: #067647;
+      --warn: #b54708;
+      --shadow: 0 10px 30px rgba(16, 37, 63, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      font-family: "Segoe UI", Tahoma, Arial, sans-serif;
+      background: linear-gradient(180deg, #f8fbff 0%, var(--bg) 100%);
+      color: var(--ink);
+      line-height: 1.55;
+    }
+
+    header {
+      background: linear-gradient(135deg, var(--accent-2), var(--accent));
+      color: #fff;
+      padding: 30px 24px;
+    }
+
+    header h1 {
+      margin: 0 0 8px;
+      font-size: 1.8rem;
+      letter-spacing: -0.02em;
+    }
+
+    header p {
+      margin: 0;
+      max-width: 980px;
+      color: rgba(255, 255, 255, 0.92);
+    }
+
+    .wrap {
+      max-width: 1200px;
+      margin: 20px auto 36px;
+      padding: 0 16px;
+      display: grid;
+      gap: 16px;
+    }
+
+    section {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow: var(--shadow);
+      padding: 18px;
+    }
+
+    h2 {
+      margin: 0 0 10px;
+      color: var(--accent-2);
+      font-size: 1.16rem;
+      letter-spacing: -0.01em;
+    }
+
+    h3 {
+      margin: 14px 0 8px;
+      color: var(--ink);
+      font-size: 1rem;
+    }
+
+    p, li { color: var(--ink); }
+    ul { margin: 8px 0 0; padding-left: 20px; }
+    code { font-family: Consolas, "Courier New", monospace; background: #eef5ff; padding: 1px 6px; border-radius: 6px; color: #113a68; }
+    pre { margin: 10px 0 0; background: #0d1a2b; color: #dbe9ff; border-radius: 10px; padding: 12px; overflow-x: auto; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.92rem;
+      margin-top: 8px;
+    }
+
+    th, td {
+      border: 1px solid #e5edf7;
+      padding: 9px 10px;
+      text-align: left;
+      vertical-align: top;
+    }
+
+    th {
+      background: #f4f9ff;
+      color: #1f4d7c;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    th.sortable {
+      cursor: pointer;
+      user-select: none;
+      position: relative;
+      padding-right: 22px;
+    }
+    th.sortable::after {
+      content: "↕";
+      position: absolute;
+      right: 8px;
+      color: #6d87a6;
+      font-size: 0.78rem;
+    }
+    th.sortable[data-sort-dir="asc"]::after { content: "▲"; color: #0f5ea8; }
+    th.sortable[data-sort-dir="desc"]::after { content: "▼"; color: #0f5ea8; }
+
+    .tag-ok, .tag-warn {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 600;
+    }
+
+    .tag-ok { background: #e8f7ef; color: var(--ok); }
+    .tag-warn { background: #fff3e8; color: var(--warn); }
+    .risk-low, .risk-medium, .risk-high {
+      display: inline-block;
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 0.76rem;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .risk-low { background: #e8f7ef; color: #067647; }
+    .risk-medium { background: #fff3e8; color: #b54708; }
+    .risk-high { background: #fee4e2; color: #b42318; }
+
+    .small { color: var(--muted); font-size: 0.9rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Get-ADCleanupForestReport.ps1</h1>
+    <p>Short technical documentation for IT Admins: what the script does, how to run it, and exactly which signals it scans for.</p>
+  </header>
+
+  <main class="wrap">
+    <section>
+      <h2>1) Purpose and Scope</h2>
+      <p>This script performs a <strong>read-only</strong>, forest-wide Active Directory cleanup assessment for <strong>Users</strong>, <strong>Computers</strong>, and <strong>Groups</strong>. It is designed for remediation planning, not automatic cleanup.</p>
+      <ul>
+        <li>Discovers forest and target domains, then queries each domain directly via a writable DC.</li>
+        <li>Collects object inventory + cleanup/security signals, then produces CSV and HTML outputs.</li>
+        <li>Supports policy suppressions so approved exceptions do not dominate findings.</li>
+      </ul>
+    </section>
+
+    <section>
+      <h2>2) Quick Start</h2>
+      <pre><code># Basic run
+.\Get-ADCleanupForestReport.ps1 -BootstrapServer homedc01.homeadds.com
+
+# Run with suppressions CSV
+.\Get-ADCleanupForestReport.ps1 -BootstrapServer homedc01.homeadds.com -SuppressionsCsvPath .\ADCleanup-Suppressions.csv
+
+# Scope specific domains
+.\Get-ADCleanupForestReport.ps1 -Domains homeadds.com -BootstrapServer homedc01.homeadds.com</code></pre>
+      <p class="small">Prereq: ActiveDirectory module available and ADWS reachable on target DCs.</p>
+    </section>
+
+    <section>
+      <h2>3) Parameters (Short Technical Reference)</h2>
+      <table>
+        <thead><tr><th>Parameter</th><th>Type</th><th>Default</th><th>Notes</th></tr></thead>
+        <tbody>
+          <tr><td><code>OutputDirectory</code></td><td>string</td><td>Timestamped folder</td><td>Stores HTML, CSV and log.</td></tr>
+          <tr><td><code>Domains</code></td><td>string[]</td><td>All forest domains</td><td>Optional scoped scan.</td></tr>
+          <tr><td><code>BootstrapServer</code></td><td>string</td><td>Auto-resolve fallback</td><td>Used for forest discovery. Prefer DC FQDN.</td></tr>
+          <tr><td><code>Credential</code></td><td>PSCredential</td><td>Current context</td><td>Optional alternate credentials.</td></tr>
+          <tr><td><code>StaleUserDays</code></td><td>int</td><td>90</td><td>Enabled user stale threshold.</td></tr>
+          <tr><td><code>StaleComputerDays</code></td><td>int</td><td>60</td><td>Enabled computer stale threshold.</td></tr>
+          <tr><td><code>StaleGroupDays</code></td><td>int</td><td>180</td><td>No-change group threshold.</td></tr>
+          <tr><td><code>ResultPageSize</code></td><td>int</td><td>1000</td><td>Paged AD query size.</td></tr>
+          <tr><td><code>IncludeGroupMembershipCsv</code></td><td>switch</td><td>False</td><td>Exports direct group membership edge list.</td></tr>
+          <tr><td><code>SkipDuplicateSpnAnalysis</code></td><td>switch</td><td>False</td><td>Skips forest-wide duplicate SPN correlation.</td></tr>
+          <tr><td><code>MaxHtmlRowsPerSection</code></td><td>int</td><td>75</td><td>Limits table size in HTML.</td></tr>
+          <tr><td><code>SuppressionsCsvPath</code></td><td>string</td><td>Optional</td><td>Suppression policy file for exception handling.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>4) What It Scans (Complete Signal List)</h2>
+
+      <h3>User Signals</h3>
+      <table>
+        <thead><tr><th>Flag</th><th>Meaning</th><th>Risk</th><th>Why It Matters</th><th>Action Hint</th></tr></thead>
+        <tbody>
+          <tr><td><code>DisabledUser</code></td><td>User account is turned off.</td><td><span class="risk-low">Low</span></td><td>Usually expected, but old disabled accounts can clutter reviews.</td><td>Keep disabled if needed for records, otherwise remove per policy.</td></tr>
+          <tr><td><code>StaleEnabledUser&gt;Xd</code></td><td>User is still enabled but has not signed in for a long time.</td><td><span class="risk-medium">Medium</span></td><td>An unused active account is still a possible way in.</td><td>Check with owner/manager, then disable and retire if unused.</td></tr>
+          <tr><td><code>NeverLoggedOn</code></td><td>Account was created long ago but never used.</td><td><span class="risk-medium">Medium</span></td><td>This often means a leftover account with no clear owner.</td><td>Confirm it is not needed, then remove.</td></tr>
+          <tr><td><code>PasswordNeverExpires</code></td><td>Password is set to never expire.</td><td><span class="risk-medium">Medium</span></td><td>Long-lived passwords are easier to forget and harder to control.</td><td>Move to managed/service identity or document a clear exception.</td></tr>
+          <tr><td><code>PasswordNotRequired</code></td><td>Password requirement is disabled.</td><td><span class="risk-high">High</span></td><td>This can allow very weak sign-in protection.</td><td>Turn password requirement back on and review recent activity.</td></tr>
+          <tr><td><code>AdminCountSet</code></td><td>Account is marked as privileged.</td><td><span class="risk-medium">Medium</span></td><td>Privileged access may remain even when no longer needed.</td><td>Review privileged memberships and remove old access.</td></tr>
+          <tr><td><code>ExpiredAccount</code></td><td>Account expiry date has passed.</td><td><span class="risk-medium">Medium</span></td><td>Usually indicates cleanup work is overdue.</td><td>Retire the account if no longer required.</td></tr>
+          <tr><td><code>LockedOut</code></td><td>Account is currently locked.</td><td><span class="risk-low">Low</span></td><td>Could be user error or repeated bad sign-in attempts.</td><td>Check source of lockout and reset or investigate.</td></tr>
+          <tr><td><code>SIDHistoryPresent</code></td><td>Account still has SID history entries.</td><td><span class="risk-high">High</span></td><td>Old IDs can keep unexpected access alive.</td><td>Confirm migration need and remove old entries safely.</td></tr>
+          <tr><td><code>PasswordAge&gt;365d</code></td><td>Password has not changed in over a year.</td><td><span class="risk-low">Low</span></td><td>Very old passwords are weaker from a hygiene view.</td><td>Plan password reset with owner coordination.</td></tr>
+          <tr><td><code>PrivilegedObjectNotProtected</code></td><td>Privileged account is not protected from accidental deletion.</td><td><span class="risk-medium">Medium</span></td><td>Mistakes can remove critical admin objects.</td><td>Enable accidental deletion protection.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Computer Signals</h3>
+      <table>
+        <thead><tr><th>Flag</th><th>Meaning</th><th>Risk</th><th>Why It Matters</th><th>Action Hint</th></tr></thead>
+        <tbody>
+          <tr><td><code>DisabledComputer</code></td><td>Computer account is turned off.</td><td><span class="risk-low">Low</span></td><td>Often normal for retired devices, but still worth confirming.</td><td>Confirm device is retired; remove account if no longer needed.</td></tr>
+          <tr><td><code>StaleEnabledComputer&gt;Xd</code></td><td>Computer account is active but has not checked in for a long time.</td><td><span class="risk-medium">Medium</span></td><td>Old active device accounts can still be used if abused.</td><td>Validate with asset owner, then disable/quarantine.</td></tr>
+          <tr><td><code>NeverLoggedOn</code></td><td>Computer account appears never used.</td><td><span class="risk-medium">Medium</span></td><td>Usually a leftover from failed or canceled provisioning.</td><td>Close out stale build records and delete if unused.</td></tr>
+          <tr><td><code>LegacyOperatingSystem</code></td><td>Device reports an older Windows version.</td><td><span class="risk-medium">Medium</span></td><td>Older systems are usually harder to secure.</td><td>Plan upgrade, isolation, or extra controls.</td></tr>
+          <tr><td><code>SIDHistoryPresent</code></td><td>Computer account has SID history entries.</td><td><span class="risk-high">High</span></td><td>Old IDs may still grant access unexpectedly.</td><td>Review migration history, then clean up safely.</td></tr>
+          <tr><td><code>MachinePasswordAge&gt;90d</code></td><td>Machine password has not rotated recently.</td><td><span class="risk-medium">Medium</span></td><td>Can indicate trust or domain join issues.</td><td>Repair trust channel or rejoin if needed.</td></tr>
+          <tr><td><code>PrivilegedObjectNotProtected</code></td><td>Privileged computer object lacks accidental deletion protection.</td><td><span class="risk-medium">Medium</span></td><td>An admin mistake could remove a critical object.</td><td>Enable accidental deletion protection.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Group Signals</h3>
+      <table>
+        <thead><tr><th>Flag</th><th>Meaning</th><th>Risk</th><th>Why It Matters</th><th>Action Hint</th></tr></thead>
+        <tbody>
+          <tr><td><code>EmptyGroup</code></td><td>Group has no direct members.</td><td><span class="risk-low">Low</span></td><td>Often harmless, but may be dead access structure.</td><td>Check if still referenced, then remove/archive.</td></tr>
+          <tr><td><code>GroupNoChange&gt;Xd</code></td><td>Group has not changed for a long time.</td><td><span class="risk-low">Low</span></td><td>Old groups are easy to forget and hard to govern.</td><td>Run owner review and confirm business need.</td></tr>
+          <tr><td><code>LargePrivilegedGroup</code></td><td>Privileged group has many members.</td><td><span class="risk-high">High</span></td><td>Too many privileged users increases blast radius.</td><td>Break into smaller role-based groups.</td></tr>
+          <tr><td><code>PrivilegedGroupNotProtected</code></td><td>Privileged group is not deletion-protected.</td><td><span class="risk-medium">Medium</span></td><td>Accidental changes can disrupt key admin access.</td><td>Enable accidental deletion protection.</td></tr>
+          <tr><td><code>SIDHistoryPresent</code></td><td>Group still carries SID history.</td><td><span class="risk-high">High</span></td><td>Old IDs can keep unexpected permissions in place.</td><td>Validate required mappings, then clean up old SID history.</td></tr>
+          <tr><td><code>PrivilegedGroupNoOwner</code></td><td>Privileged group has no owner set.</td><td><span class="risk-medium">Medium</span></td><td>No owner means slower decisions during incidents or audits.</td><td>Assign a responsible owner and review cycle.</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Cross-Object Signal</h3>
+      <table>
+        <thead><tr><th>Flag</th><th>Meaning</th><th>Risk</th><th>Why It Matters</th><th>Action Hint</th></tr></thead>
+        <tbody>
+          <tr><td><code>DuplicateSPN</code></td><td>The same SPN is assigned to more than one account.</td><td><span class="risk-high">High</span></td><td>This can break Kerberos sign-in and cause identity confusion.</td><td>Pick one correct owner, remove duplicates, and test login flow.</td></tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2>5) Risk Index (How Score Is Built)</h2>
+      <p>The <strong>RiskScore</strong> is a simple point total based on the flags found on each object. More flags and stronger flags mean a higher score.</p>
+      <ul>
+        <li>Each matched flag adds points.</li>
+        <li><code>DuplicateSPN</code> is added after the forest-wide SPN correlation step and adds extra points.</li>
+        <li>If suppression rules are applied, matching flag points are subtracted (score never goes below 0).</li>
+      </ul>
+
+      <h3>Risk Tiers</h3>
+      <table>
+        <thead><tr><th>RiskScore</th><th>RiskTier</th></tr></thead>
+        <tbody>
+          <tr><td><code>0</code></td><td>None</td></tr>
+          <tr><td><code>1-29</code></td><td>Low</td></tr>
+          <tr><td><code>30-69</code></td><td>Medium</td></tr>
+          <tr><td><code>70+</code></td><td>High</td></tr>
+        </tbody>
+      </table>
+
+      <h3>Point Weights Used by the Script</h3>
+      <table>
+        <thead><tr><th>Flag</th><th>Points</th></tr></thead>
+        <tbody>
+          <tr><td><code>DisabledUser</code>, <code>DisabledComputer</code></td><td>5</td></tr>
+          <tr><td><code>StaleEnabledUser&gt;Xd</code>, <code>StaleEnabledComputer&gt;Xd</code></td><td>35</td></tr>
+          <tr><td><code>NeverLoggedOn</code></td><td>20</td></tr>
+          <tr><td><code>PasswordNeverExpires</code></td><td>15</td></tr>
+          <tr><td><code>PasswordNotRequired</code></td><td>25</td></tr>
+          <tr><td><code>AdminCountSet</code></td><td>20</td></tr>
+          <tr><td><code>ExpiredAccount</code></td><td>15</td></tr>
+          <tr><td><code>LockedOut</code></td><td>5</td></tr>
+          <tr><td><code>SIDHistoryPresent</code></td><td>15</td></tr>
+          <tr><td><code>PasswordAge&gt;365d</code></td><td>10</td></tr>
+          <tr><td><code>MachinePasswordAge&gt;90d</code></td><td>10</td></tr>
+          <tr><td><code>PrivilegedObjectNotProtected</code></td><td>10</td></tr>
+          <tr><td><code>LegacyOperatingSystem</code></td><td>25</td></tr>
+          <tr><td><code>EmptyGroup</code></td><td>15</td></tr>
+          <tr><td><code>GroupNoChange&gt;Xd</code></td><td>10</td></tr>
+          <tr><td><code>LargePrivilegedGroup</code></td><td>25</td></tr>
+          <tr><td><code>PrivilegedGroupNotProtected</code></td><td>10</td></tr>
+          <tr><td><code>PrivilegedGroupNoOwner</code></td><td>10</td></tr>
+          <tr><td><code>DuplicateSPN</code></td><td>30</td></tr>
+        </tbody>
+      </table>
+      <p class="small">Note: <code>FindingConfidence</code> is related but separate. It uses score plus context signals and is not the same as <code>RiskScore</code>.</p>
+    </section>
+
+    <section>
+      <h2>6) Built-In/Default Exclusions</h2>
+      <p>The script intentionally excludes noise-prone default principals:</p>
+      <ul>
+        <li><strong>Built-in user accounts:</strong> RID 500/501/502.</li>
+        <li><strong>Domain Controllers:</strong> computer objects with primary group ID 516.</li>
+        <li><strong>Built-in/default groups:</strong> <code>CN=Builtin</code>, <code>S-1-5-32-*</code>, and known default group RIDs/names (including RODC and trust account groups).</li>
+      </ul>
+      <p class="small">Counts of excluded objects are written to the run log per domain.</p>
+    </section>
+
+    <section>
+      <h2>7) Confidence, Recommendations, and Suppressions</h2>
+      <ul>
+        <li><strong>FindingConfidence</strong> is derived from risk score, number of findings, privileged context, and selected high-signal flags.</li>
+        <li><strong>RecommendedAction</strong> provides short triage guidance per object (stale users/computers, duplicate SPNs, privileged review, etc.).</li>
+        <li><strong>Suppressions</strong> allow rule/object exceptions without editing script logic.</li>
+      </ul>
+
+      <h3>Suppressions CSV Format</h3>
+      <table>
+        <thead><tr><th>Column</th><th>Required</th><th>Description</th></tr></thead>
+        <tbody>
+          <tr><td><code>Enabled</code></td><td>No</td><td><code>true/false</code>. Disabled rows are ignored.</td></tr>
+          <tr><td><code>ObjectType</code></td><td>No</td><td><code>User</code>, <code>Computer</code>, <code>Group</code>, or <code>*</code>.</td></tr>
+          <tr><td><code>MatchProperty</code></td><td>No</td><td>Property to match (default: <code>SamAccountName</code>).</td></tr>
+          <tr><td><code>MatchValue</code></td><td>Yes</td><td>Exact or wildcard match value (e.g. <code>APP_*_ADMINS</code>).</td></tr>
+          <tr><td><code>Rule</code></td><td>No</td><td>Specific flag (e.g. <code>EmptyGroup</code>) or <code>*</code>.</td></tr>
+          <tr><td><code>Reason</code></td><td>No</td><td>Recorded in output as suppression context.</td></tr>
+        </tbody>
+      </table>
+
+      <pre><code>Enabled,ObjectType,MatchProperty,MatchValue,Rule,Reason
+true,User,SamAccountName,svc_sql_backup,PasswordNeverExpires,Approved service account exception
+true,Group,SamAccountName,APP_*_ADMINS,EmptyGroup,Temporary project groups
+true,Computer,OUPath,OU=Lab,*,Lab OU excluded from cleanup campaign</code></pre>
+    </section>
+
+    <section>
+      <h2>8) Outputs</h2>
+      <ul>
+        <li><code>ADCleanup-Report.html</code> - dashboard for operations review.</li>
+        <li><code>ADCleanup-Objects.csv</code> - full inventory + computed flags.</li>
+        <li><code>ADCleanup-Findings.csv</code> - findings-only subset.</li>
+        <li><code>ADCleanup-DomainSummary.csv</code> - per-domain totals.</li>
+        <li><code>ADCleanup-GroupMemberships.csv</code> - optional direct edge list.</li>
+        <li><code>ADCleanup-Scan.log</code> - operational and troubleshooting log.</li>
+      </ul>
+      <p><span class="tag-ok">Operational Tip</span> Validate high-risk findings with owner attestation before remediation.</p>
+      <p><span class="tag-warn">Safety</span> Keep suppressions under change control to avoid hiding true risk.</p>
+    </section>
+  </main>
+  <script>
+    (function () {
+      function getCellText(row, index) {
+        var cell = row.children[index];
+        return cell ? cell.textContent.trim() : "";
+      }
+
+      function toComparable(value) {
+        var num = Number(value.replace(/[, ]/g, ""));
+        if (!Number.isNaN(num) && value !== "") return { type: "number", value: num };
+        return { type: "text", value: value.toLowerCase() };
+      }
+
+      document.querySelectorAll("table").forEach(function (table) {
+        var thead = table.querySelector("thead");
+        var tbody = table.querySelector("tbody");
+        if (!thead || !tbody) return;
+
+        var headers = Array.from(thead.querySelectorAll("th"));
+        headers.forEach(function (th, columnIndex) {
+          th.classList.add("sortable");
+          th.addEventListener("click", function () {
+            var current = th.getAttribute("data-sort-dir");
+            var nextDir = current === "asc" ? "desc" : "asc";
+
+            headers.forEach(function (h) { h.removeAttribute("data-sort-dir"); });
+            th.setAttribute("data-sort-dir", nextDir);
+
+            var rows = Array.from(tbody.querySelectorAll("tr"));
+            rows.sort(function (a, b) {
+              var aRaw = getCellText(a, columnIndex);
+              var bRaw = getCellText(b, columnIndex);
+              var aComp = toComparable(aRaw);
+              var bComp = toComparable(bRaw);
+
+              var cmp;
+              if (aComp.type === "number" && bComp.type === "number") {
+                cmp = aComp.value - bComp.value;
+              } else {
+                cmp = aComp.value.localeCompare(bComp.value);
+              }
+
+              return nextDir === "asc" ? cmp : -cmp;
+            });
+
+            rows.forEach(function (row) { tbody.appendChild(row); });
+          });
+        });
+      });
+    })();
+  </script>
+</body>
+</html>
